@@ -1,0 +1,105 @@
+services:
+  # 1. PostgreSQL — cơ sở dữ liệu quan hệ (annotation lưu ở cột JSONB)
+  postgres:
+    image: postgres:17-alpine
+    container_name: prelabel_postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-prelabel}
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - prelabel-net
+
+  # 2. MinIO — lưu trữ ảnh, S3-compatible (thay cho AWS S3)
+  minio:
+    image: minio/minio:latest
+    container_name: prelabel_minio
+    restart: unless-stopped
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin}
+    ports:
+      - "9000:9000"   # API S3
+      - "9001:9001"   # Web console
+    volumes:
+      - minio_data:/data
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - prelabel-net
+
+  # 3. AI Service — Python/FastAPI (YOLOv8 detect + SAM segment)
+  ai:
+    build: ./ai
+    container_name: prelabel_ai
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    networks:
+      - prelabel-net
+
+  # 4. Backend lõi — NestJS (TypeScript)
+  api:
+    build: ./api
+    container_name: prelabel_api
+    restart: unless-stopped
+    ports:
+      - "4000:4000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      minio:
+        condition: service_started
+      ai:
+        condition: service_started
+    environment:
+      NODE_ENV: production
+      PORT: 4000
+      DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${POSTGRES_DB:-prelabel}?schema=public
+      JWT_SECRET: ${JWT_SECRET:-change-me-in-production}
+      JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-24h}
+      AI_SERVICE_URL: http://ai:8000
+      MINIO_ENDPOINT: http://minio:9000
+      MINIO_PUBLIC_ENDPOINT: ${MINIO_PUBLIC_ENDPOINT:-http://localhost:9000}
+      MINIO_ACCESS_KEY: ${MINIO_ROOT_USER:-minioadmin}
+      MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD:-minioadmin}
+      MINIO_BUCKET: ${MINIO_BUCKET:-prelabel-images}
+    networks:
+      - prelabel-net
+
+  # 5. Frontend — Nuxt 3 (Vue 3 + Konva)
+  web:
+    build: ./web
+    container_name: prelabel_web
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    depends_on:
+      - api
+    environment:
+      NUXT_PUBLIC_API_BASE_URL: ${NUXT_PUBLIC_API_BASE_URL:-http://localhost:4000}
+      NUXT_PUBLIC_WS_URL: ${NUXT_PUBLIC_WS_URL:-http://localhost:4000}
+    networks:
+      - prelabel-net
+
+networks:
+  prelabel-net:
+    driver: bridge
+
+volumes:
+  postgres_data:
+  minio_data:

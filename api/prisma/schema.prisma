@@ -1,0 +1,88 @@
+// Prisma schema — phản ánh docs/DATA_MODEL.md (Mạnh sở hữu, cập nhật khi schema đổi)
+//
+// Ghi chú thiết kế (kế thừa ý tưởng đồ án gốc, xem docs/DATA_MODEL.md mục 5):
+// - Khoá ngoại lưu dạng CỘT THƯỜNG (projectId, imageId, labelId, ownerId, createdBy...),
+//   KHÔNG dùng Prisma relation/FK constraint — join thực hiện ở tầng service. Điều này giúp
+//   soft-delete (deletedAt) không bị Postgres cascade xoá cứng ngoài ý muốn.
+// - Enum lưu dạng String (Prisma enum vẫn map ra cột kiểu text), dễ đọc khi debug.
+// - annotation.dataJson là JSONB, hỗ trợ CẢ bbox và polygon — xem DATA_MODEL.md mục 3.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum AnnotationType {
+  bbox
+  polygon
+}
+
+enum AnnotationSource {
+  MANUAL
+  AI
+}
+
+enum ImageStatus {
+  PENDING
+  ANNOTATING
+  AUTO_LABELED
+  REVIEWED
+}
+
+model User {
+  id           Int      @id @default(autoincrement())
+  email        String   @unique
+  passwordHash String
+  fullName     String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+}
+
+model Project {
+  id        Int       @id @default(autoincrement())
+  name      String
+  ownerId   Int
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+}
+
+model Label {
+  id        Int    @id @default(autoincrement())
+  projectId Int
+  name      String
+  colorHex  String @default("#FF0000")
+
+  @@unique([projectId, name])
+}
+
+model Image {
+  id        Int         @id @default(autoincrement())
+  projectId Int
+  objKey    String // key trong MinIO, ví dụ uploads/uuid-name.jpg
+  width     Int?
+  height    Int?
+  status    ImageStatus @default(PENDING)
+  createdAt DateTime    @default(now())
+  updatedAt DateTime    @updatedAt
+  deletedAt DateTime?
+}
+
+model Annotation {
+  id         Int              @id @default(autoincrement())
+  imageId    Int
+  projectId  Int // denormalize để query nhanh (DATA_MODEL.md)
+  labelId    Int
+  type       AnnotationType
+  dataJson   Json // JSONB: {type,x,y,width,height} hoặc {type,points:[[x,y]...]}
+  source     AnnotationSource @default(MANUAL)
+  confidence Float? // chỉ có khi source=AI
+  createdBy  Int
+  createdAt  DateTime         @default(now())
+  updatedAt  DateTime         @updatedAt
+  deletedAt  DateTime?
+}

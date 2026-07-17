@@ -1,0 +1,30 @@
+# ---- Môi trường ----
+.env
+*.local
+
+# ---- Node (web, api) ----
+node_modules/
+.nuxt/
+.output/
+dist/
+.pnpm-store/
+*.tsbuildinfo
+
+# ---- Python (ai) ----
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.pt
+*.pth
+*.onnx
+
+# ---- IDE / OS ----
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+
+# ---- Logs ----
+*.log
+logs/

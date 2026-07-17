@@ -1,0 +1,20 @@
+# === Core web framework ===
+fastapi==0.115.6
+uvicorn[standard]==0.34.0
+pydantic==2.10.4
+python-multipart==0.0.20
+requests==2.32.3
+
+# === Image / CV ===
+pillow==11.1.0
+numpy==2.2.1
+opencv-python-headless==4.10.0.84
+
+# === AI models ===
+# ultralytics kéo theo torch/torchvision (nặng, vài trăm MB - vài GB nếu có CUDA).
+# YOLOv8 (detect) + FastSAM (segment) đều nạp qua package này.
+# Nếu môi trường không cài được (thiếu mạng, thiếu dung lượng...), app/main.py
+# tự fallback sang chế độ mock, service vẫn chạy được (xem AI_USE_MOCK).
+ultralytics==8.4.37
+torch==2.11.0
+torchvision==0.26.0
