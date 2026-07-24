@@ -84,3 +84,29 @@ def mask_to_polygon(
             return None
 
     return [[float(x), float(y)] for x, y in points]
+
+
+def simplify_polygon(
+    points,
+    epsilon_ratio: float = 0.005,
+    min_points: int = 3,
+) -> Optional[List[List[float]]]:
+    """
+    Rút gọn một đường viền CÓ SẴN (danh sách [x, y] theo pixel ảnh gốc) bằng
+    Ramer–Douglas–Peucker. Dùng khi model (FastSAM/ultralytics) đã trả về polygon
+    theo toạ độ ảnh gốc (masks.xy) — không cần dò contour lại, chỉ giảm số đỉnh.
+    """
+    if points is None or len(points) < min_points:
+        return None
+    cnt = np.asarray(points, dtype=np.float32).reshape(-1, 1, 2)
+    if cv2.contourArea(cnt) <= 0:
+        return None
+    perimeter = cv2.arcLength(cnt, closed=True)
+    epsilon = max(epsilon_ratio * perimeter, 1.0)
+    approx = cv2.approxPolyDP(cnt, epsilon, closed=True)
+    pts = approx.reshape(-1, 2).tolist()
+    if len(pts) < min_points:
+        pts = np.asarray(points, dtype=np.float32).reshape(-1, 2).tolist()
+        if len(pts) < min_points:
+            return None
+    return [[float(x), float(y)] for x, y in pts]

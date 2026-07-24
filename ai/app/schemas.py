@@ -46,7 +46,11 @@ class SegmentRequest(BaseModel):
     point: Optional[List[float]] = Field(
         None, description="Điểm click [x, y] theo pixel ảnh gốc"
     )
-    box: Optional[Box] = Field(None, description="Box gợi ý theo pixel ảnh gốc")
+    # Box gợi ý dạng mảng [x, y, width, height] theo pixel ảnh gốc — ĐÚNG hợp đồng
+    # docs/API_CONTRACT.md mục 2.3 (backend gửi mảng, không phải object).
+    box: Optional[List[float]] = Field(
+        None, description="Box gợi ý [x, y, width, height] theo pixel ảnh gốc"
+    )
 
 
 class SegmentResponse(BaseModel):

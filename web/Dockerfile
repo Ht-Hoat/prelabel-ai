@@ -2,8 +2,15 @@
 # Stage 1: build ra bản .output
 FROM node:20-alpine AS build
 WORKDIR /app
-COPY package.json ./
-RUN npm install
+COPY package.json package-lock.json ./
+# Mạng chậm: cho npm tự thử lại nhiều lần + timeout dài để không đứt giữa chừng.
+# Dùng "npm ci" (cài đúng theo package-lock.json) -> tất định, tránh bug arborist
+# "Cannot read properties of null (reading 'edgesOut')" khi giải phụ thuộc từ đầu.
+RUN npm config set fetch-retries 10 \
+ && npm config set fetch-retry-mintimeout 20000 \
+ && npm config set fetch-retry-maxtimeout 180000 \
+ && npm config set fetch-timeout 600000 \
+ && npm ci
 COPY . .
 RUN npm run build
 

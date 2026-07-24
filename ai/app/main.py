@@ -26,7 +26,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from PIL import Image
 
-from app.geometry import mask_to_polygon
+from app.geometry import mask_to_polygon, simplify_polygon
 from app.schemas import (
     Box,
     Detection,
@@ -166,7 +166,9 @@ def _mock_polygon(req: SegmentRequest) -> List[List[float]]:
     if req.point:
         cx, cy = req.point[0], req.point[1]
     elif req.box:
-        cx, cy = req.box.x + req.box.width / 2, req.box.y + req.box.height / 2
+        # box = [x, y, width, height] (mảng, đúng hợp đồng)
+        x, y, w, h = req.box
+        cx, cy = x + w / 2, y + h / 2
     else:
         cx, cy = 100.0, 100.0
     r = 60.0
@@ -195,18 +197,21 @@ async def segment(req: SegmentRequest):
             prompt_kwargs["points"] = [req.point]
             prompt_kwargs["labels"] = [1]
         elif req.box:
-            b = req.box
-            prompt_kwargs["bboxes"] = [[b.x, b.y, b.x + b.width, b.y + b.height]]
+            # box = [x, y, width, height] -> bbox [x1, y1, x2, y2] cho FastSAM
+            x, y, w, h = req.box
+            prompt_kwargs["bboxes"] = [[x, y, x + w, y + h]]
 
         results = _fastsam_model.predict(
             image, device="cpu", verbose=False, **prompt_kwargs
         )
 
-        if not results or results[0].masks is None or len(results[0].masks.data) == 0:
+        r = results[0] if results else None
+        if r is None or r.masks is None or len(r.masks.xy) == 0:
             return SegmentResponse(polygon=_mock_polygon(req))
 
-        mask = results[0].masks.data[0].cpu().numpy()
-        polygon = mask_to_polygon(mask)
+        # masks.xy = đường viền theo ĐÚNG pixel ảnh gốc (ultralytics đã map về ảnh
+        # gốc) -> không lệch tỉ lệ. Chỉ cần rút gọn đỉnh bằng Douglas-Peucker.
+        polygon = simplify_polygon(r.masks.xy[0])
         if polygon is None:
             return SegmentResponse(polygon=_mock_polygon(req))
         return SegmentResponse(polygon=polygon)

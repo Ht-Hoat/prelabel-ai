@@ -9,7 +9,9 @@ services:
       POSTGRES_USER: ${POSTGRES_USER:-postgres}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
     ports:
-      - "5432:5432"
+      # Cổng NGOÀI đổi sang 5433 để tránh đụng PostgreSQL đã cài sẵn trên máy (5432).
+      # Bên trong mạng Docker vẫn là 5432 -> api kết nối qua "postgres:5432" KHÔNG đổi.
+      - "5433:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -44,11 +46,22 @@ services:
 
   # 3. AI Service — Python/FastAPI (YOLOv8 detect + SAM segment)
   ai:
-    build: ./ai
+    build:
+      context: ./ai
+      args:
+        # AI_REQ=requirements-lite.txt: bản nhẹ, KHÔNG torch/ultralytics -> build ~1 phút.
+        #   main.py tự fallback sang mock khi thiếu package. Dùng cho lần chạy đầu / demo.
+        # Đổi thành requirements.txt (và build lại) khi muốn cài model AI thật.
+        AI_REQ: ${AI_REQ:-requirements-lite.txt}
     container_name: prelabel_ai
     restart: unless-stopped
     ports:
       - "8000:8000"
+    environment:
+      # AI_USE_MOCK=1: bỏ qua tải model thật (YOLO/FastSAM ~vài GB) -> service lên nhanh,
+      #   trả polygon/bbox mô phỏng đúng format. Dùng cho lần chạy đầu / demo khi mạng yếu.
+      # Đổi thành 0 (và build lại) khi muốn chạy model AI thật.
+      AI_USE_MOCK: ${AI_USE_MOCK:-1}
     networks:
       - prelabel-net
 
@@ -69,6 +82,7 @@ services:
     environment:
       NODE_ENV: production
       PORT: 4000
+      CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:3000,http://127.0.0.1:3000}
       DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${POSTGRES_DB:-prelabel}?schema=public
       JWT_SECRET: ${JWT_SECRET:-change-me-in-production}
       JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-24h}

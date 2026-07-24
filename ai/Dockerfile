@@ -10,8 +10,23 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libgl1 libglib2.0-0 \
     && rm -rf /var/lib/apt/lists/*
 
-COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+# AI_REQ chọn bộ dependency:
+#   requirements-lite.txt (mặc định) -> nhẹ, chạy mock, build ~1 phút
+#   requirements.txt                 -> đầy đủ torch/ultralytics (model thật)
+ARG AI_REQ=requirements-lite.txt
+COPY requirements*.txt ./
+
+# Mạng chậm/ổ đĩa hẹp: nếu bản requirements có torch (bản model thật), cài
+# torch/torchvision BẢN CPU (không kèm CUDA -> nhỏ hơn ~3-4 lần, không cần GPU),
+# lấy từ index CPU của PyTorch, kèm timeout dài + tự thử lại khi mạng chập chờn.
+RUN if grep -qiE "^torch" ${AI_REQ}; then \
+      pip install --no-cache-dir --timeout=3000 --retries=20 \
+        torch==2.11.0 torchvision==0.26.0 \
+        --index-url https://download.pytorch.org/whl/cpu ; \
+    fi
+
+# Cài phần còn lại; timeout dài + retries để không đứt giữa chừng khi mạng yếu.
+RUN pip install --no-cache-dir --timeout=3000 --retries=20 -r ${AI_REQ}
 
 COPY . .
 

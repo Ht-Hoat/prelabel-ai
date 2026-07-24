@@ -1,0 +1,15 @@
+# Bản NHẸ cho lần chạy đầu / chế độ mock (AI_USE_MOCK=1).
+# Không có torch/ultralytics (vài GB) -> build nhanh (~1 phút).
+# main.py tự fallback sang mock khi thiếu ultralytics, nên các endpoint
+# /ai/detect và /ai/segment vẫn trả dữ liệu đúng format hợp đồng.
+# Khi muốn chạy MODEL THẬT: build với --build-arg AI_REQ=requirements.txt
+fastapi
+uvicorn
+python-multipart==0.0.20
+requests==2.32.3
+
+# Image / CV (nhẹ, cần cho geometry.py xử lý mask khi có model thật;
+# giữ lại để code import cv2/numpy không lỗi kể cả ở mock).
+pillow==11.1.0
+numpy==2.2.1
+opencv-python-headless==4.10.0.84

@@ -13,19 +13,38 @@ import { ConfigService } from '@nestjs/config';
 @Injectable()
 export class MinioService implements OnModuleInit {
   private readonly logger = new Logger(MinioService.name);
+  // client nội bộ: dùng cho thao tác server-side (tạo bucket, upload buffer export).
+  // Trong Docker endpoint là http://minio:9000 (tên service trong mạng Docker).
   private readonly client: S3Client;
+  // client "công khai": CHỈ dùng để KÝ presigned URL cho TRÌNH DUYỆT.
+  // Trình duyệt không phân giải được host "minio" -> phải ký bằng http://localhost:9000.
+  // Việc ký chỉ là tính toán chuỗi (không gọi mạng) nên dùng endpoint public là hợp lệ.
+  private readonly publicClient: S3Client;
   private readonly bucket: string;
 
   constructor(private readonly config: ConfigService) {
     this.bucket = this.config.get<string>('MINIO_BUCKET') ?? 'prelabel';
+    const internalEndpoint =
+      this.config.get<string>('MINIO_ENDPOINT') ?? 'http://localhost:9000';
+    // Nếu không cấu hình public endpoint (chạy local), dùng luôn endpoint nội bộ.
+    const publicEndpoint =
+      this.config.get<string>('MINIO_PUBLIC_ENDPOINT') ?? internalEndpoint;
+    const region = this.config.get<string>('MINIO_REGION') ?? 'us-east-1';
+    const credentials = {
+      accessKeyId: this.config.get<string>('MINIO_ACCESS_KEY') ?? 'minioadmin',
+      secretAccessKey: this.config.get<string>('MINIO_SECRET_KEY') ?? 'minioadmin',
+    };
     this.client = new S3Client({
-      endpoint: this.config.get<string>('MINIO_ENDPOINT') ?? 'http://localhost:9000',
-      region: this.config.get<string>('MINIO_REGION') ?? 'us-east-1',
-      credentials: {
-        accessKeyId: this.config.get<string>('MINIO_ACCESS_KEY') ?? 'minioadmin',
-        secretAccessKey: this.config.get<string>('MINIO_SECRET_KEY') ?? 'minioadmin',
-      },
+      endpoint: internalEndpoint,
+      region,
+      credentials,
       forcePathStyle: true, // bắt buộc với MinIO
+    });
+    this.publicClient = new S3Client({
+      endpoint: publicEndpoint,
+      region,
+      credentials,
+      forcePathStyle: true,
     });
   }
 
@@ -54,12 +73,14 @@ export class MinioService implements OnModuleInit {
       Key: objKey,
       ContentType: contentType,
     });
-    return getSignedUrl(this.client, cmd, { expiresIn });
+    // Ký bằng publicClient: URL trả cho TRÌNH DUYỆT PUT thẳng lên MinIO (localhost:9000).
+    return getSignedUrl(this.publicClient, cmd, { expiresIn });
   }
 
   async getPresignedGetUrl(objKey: string, expiresIn = 900) {
     const cmd = new GetObjectCommand({ Bucket: this.bucket, Key: objKey });
-    return getSignedUrl(this.client, cmd, { expiresIn });
+    // Ký bằng publicClient: URL trả cho TRÌNH DUYỆT hiển thị ảnh (localhost:9000).
+    return getSignedUrl(this.publicClient, cmd, { expiresIn });
   }
 
   async uploadBuffer(objKey: string, buffer: Buffer, contentType: string) {
