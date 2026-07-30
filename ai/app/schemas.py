@@ -58,6 +58,23 @@ class SegmentResponse(BaseModel):
     polygon: List[List[float]]
 
 
+# ---------- /ai/smart-segment (SAM tạo polygon + YOLO tự đoán lớp) ----------
+class SmartSegmentRequest(BaseModel):
+    imageUrl: str = Field(..., description="URL ảnh")
+    point: List[float] = Field(..., description="Điểm click [x, y] theo pixel ảnh gốc")
+
+
+class SmartSegmentResponse(BaseModel):
+    polygon: List[List[float]]
+    label: Optional[str] = Field(None, description="Tên lớp YOLO đoán được (nếu có), vd 'car'")
+
+
+# ---------- /ai/uncertainty (độ bất định cho Active Learning) ----------
+class UncertaintyResponse(BaseModel):
+    uncertainty: float
+    numBoxes: int
+
+
 # ---------- /health ----------
 class HealthResponse(BaseModel):
     status: str

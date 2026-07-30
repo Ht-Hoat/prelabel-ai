@@ -17,6 +17,7 @@ demo được end-to-end.
 Chạy dev:  uvicorn app.main:app --reload --port 8000
 """
 import logging
+import math
 import os
 from io import BytesIO
 from typing import List
@@ -35,6 +36,9 @@ from app.schemas import (
     HealthResponse,
     SegmentRequest,
     SegmentResponse,
+    SmartSegmentRequest,
+    SmartSegmentResponse,
+    UncertaintyResponse,
 )
 
 logging.basicConfig(level=logging.INFO)
@@ -218,3 +222,74 @@ async def segment(req: SegmentRequest):
     except Exception as exc:  # noqa: BLE001
         logger.warning("Segment thật lỗi (%s) -> fallback mock cho request này.", exc)
         return SegmentResponse(polygon=_mock_polygon(req))
+
+
+# ---------------------------------------------------------------------------
+# /ai/smart-segment  (SAM tạo polygon + YOLO tự đoán tên lớp)
+# ---------------------------------------------------------------------------
+def _yolo_label_at_point(image, px, py):
+    """Chạy YOLO, trả TÊN LỚP của box nhỏ nhất CHỨA điểm (px, py); None nếu không có."""
+    if _yolo_model is None:
+        return None
+    try:
+        yres = _yolo_model.predict(image, conf=0.25, verbose=False)[0]
+        names = yres.names
+        best = None  # (diện tích, tên lớp)
+        for b in (yres.boxes or []):
+            x1, y1, x2, y2 = b.xyxy[0].tolist()
+            if x1 <= px <= x2 and y1 <= py <= y2:
+                area = (x2 - x1) * (y2 - y1)
+                if best is None or area < best[0]:
+                    best = (area, names[int(b.cls[0])])
+        return best[1] if best else None
+    except Exception:  # noqa: BLE001
+        return None
+
+
+@app.post("/ai/smart-segment", response_model=SmartSegmentResponse)
+async def smart_segment(req: SmartSegmentRequest):
+    """
+    Click 1 điểm -> FastSAM tạo polygon + YOLO tự đoán TÊN LỚP của vật tại điểm đó.
+    Sửa đúng vụ "click con chó lại ra nhãn person": lớp lấy từ box YOLO chứa điểm.
+    """
+    seg_req = SegmentRequest(imageUrl=req.imageUrl, point=req.point)
+    if _fastsam_model is None:
+        return SmartSegmentResponse(polygon=_mock_polygon(seg_req), label=None)
+    try:
+        image = _download_image(req.imageUrl)
+        label = _yolo_label_at_point(image, req.point[0], req.point[1])
+        results = _fastsam_model.predict(
+            image, device="cpu", verbose=False, points=[req.point], labels=[1]
+        )
+        r = results[0] if results else None
+        if r is None or r.masks is None or len(r.masks.xy) == 0:
+            return SmartSegmentResponse(polygon=_mock_polygon(seg_req), label=label)
+        polygon = simplify_polygon(r.masks.xy[0]) or _mock_polygon(seg_req)
+        return SmartSegmentResponse(polygon=polygon, label=label)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Smart-segment lỗi (%s) -> fallback mock.", exc)
+        return SmartSegmentResponse(polygon=_mock_polygon(seg_req), label=None)
+
+
+# ---------------------------------------------------------------------------
+# /ai/uncertainty  (độ bất định cho Active Learning)
+# ---------------------------------------------------------------------------
+@app.post("/ai/uncertainty", response_model=UncertaintyResponse)
+async def uncertainty(req: DetectRequest):
+    """Entropy trung bình theo độ tự tin các box. Cao = model lúng túng -> gán trước."""
+    if _yolo_model is None:
+        return UncertaintyResponse(uncertainty=1.0, numBoxes=0)
+    try:
+        image = _download_image(req.imageUrl)
+        r = _yolo_model.predict(image, conf=req.confidence, verbose=False)[0]
+        confs = [float(c) for c in r.boxes.conf] if r.boxes is not None else []
+        if not confs:
+            return UncertaintyResponse(uncertainty=1.0, numBoxes=0)
+        total = 0.0
+        for p in confs:
+            p = min(max(p, 1e-6), 1 - 1e-6)
+            total += -(p * math.log(p) + (1 - p) * math.log(1 - p))
+        return UncertaintyResponse(uncertainty=total / len(confs), numBoxes=len(confs))
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Uncertainty lỗi (%s).", exc)
+        return UncertaintyResponse(uncertainty=1.0, numBoxes=0)

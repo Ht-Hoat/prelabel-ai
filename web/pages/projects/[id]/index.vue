@@ -78,6 +78,33 @@ function readImageSize(file: File): Promise<{ width: number, height: number }> {
   })
 }
 
+// --- Gán nhãn tự động CẢ PROJECT: client gọi lặp endpoint /auto-detect có sẵn ---
+const autoLabeling = ref(false)
+const autoLabelStatus = ref('')
+
+async function autoLabelAll() {
+  if (!images.value.length) { autoLabelStatus.value = 'Chưa có ảnh.'; return }
+  autoLabeling.value = true
+  let done = 0
+  let total = 0
+  try {
+    for (const img of images.value) {
+      try {
+        const created = await api.post<any[]>(`/images/${img.id}/auto-detect`, { confidence: 0.4 })
+        total += Array.isArray(created) ? created.length : 0
+      }
+      catch { /* ảnh lỗi thì bỏ qua, chạy tiếp */ }
+      done++
+      autoLabelStatus.value = `Đang gán: ${done}/${images.value.length} ảnh — ${total} nhãn...`
+    }
+    autoLabelStatus.value = `Xong: ${total} nhãn AI trên ${done} ảnh.`
+    await loadImages()
+  }
+  finally {
+    autoLabeling.value = false
+  }
+}
+
 onMounted(async () => {
   try {
     await Promise.all([loadProject(), loadImages()])
@@ -114,6 +141,11 @@ onMounted(async () => {
         <span>{{ uploading ? 'Đang upload...' : '+ Tải ảnh lên' }}</span>
       </label>
 
+      <button class="autolabel" :disabled="autoLabeling" @click="autoLabelAll">
+        {{ autoLabeling ? 'Đang gán nhãn...' : '🤖 Gán nhãn cả project (YOLO)' }}
+      </button>
+      <p v-if="autoLabelStatus" class="muted">{{ autoLabelStatus }}</p>
+
       <div class="grid">
         <NuxtLink
           v-for="img in images"
@@ -141,6 +173,8 @@ onMounted(async () => {
 .row input[type=text], .row input:not([type]) { flex: 1; padding: 8px 12px; border: 1px solid #ccc; border-radius: 6px; }
 button { padding: 8px 16px; border-radius: 6px; border: 1px solid #333; background: #333; color: #fff; cursor: pointer; }
 .upload { display: inline-block; padding: 10px 18px; border: 1px dashed #333; border-radius: 8px; cursor: pointer; margin-bottom: 16px; }
+.autolabel { display: inline-block; margin: 0 0 12px 12px; background: #0a7a55; border-color: #0a7a55; }
+.autolabel:disabled { opacity: .6; cursor: default; }
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 12px; }
 .card { position: relative; border: 1px solid #e0e0e0; border-radius: 8px; overflow: hidden; text-decoration: none; }
 .card img { width: 100%; height: 120px; object-fit: cover; display: block; }
